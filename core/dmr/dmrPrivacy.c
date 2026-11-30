@@ -71,7 +71,7 @@ uint8_t dmrPrivacyServiceOptions(dmrPrivacyType_t type, uint8_t serviceOptions)
 
 uint8_t dmrPrivacyFID(dmrPrivacyType_t type, uint8_t fid)
 {
-	return type == DMR_PRIVACY_KENWOOD ? DMR_PRIVACY_KENWOOD_FID :
+	return type == DMR_PRIVACY_SCR15 ? DMR_PRIVACY_SCR15_FID :
 	       type != DMR_PRIVACY_OFF ? DMR_PRIVACY_FID : fid;
 }
 
@@ -260,9 +260,9 @@ typedef struct
 	void (*dataCrypt)(uint16_t key, uint32_t mi, uint8_t *data, int length);
 } privacyScheme_t;
 
-#if CONFIG_DMR_KENWOOD_SCRAMBLER
+#if CONFIG_DMR_SCR15
 // Seed and phase are independent of lost bursts: every burst A starts a new sequence.
-static void kenwoodVoiceFrame(uint16_t state, uint8_t *bits, int frameIndex)
+static void scr15VoiceFrame(uint16_t state, uint8_t *bits, int frameIndex)
 {
 	for (int offset = frameIndex * DMR_PRIVACY_AMBE_FRAME_BITS; offset > 0; offset--)
 		state = (uint16_t)((state >> 1) | (((state ^ (state >> 1)) & 1u) << 14));
@@ -279,8 +279,8 @@ static const privacyScheme_t SCHEMES[] = {
 									motorolaData },
 	// No data form is defined for this scheme: data would go in the clear, so none is sent
 	[DMR_PRIVACY_ANYTONE_BP] = { "Anytone BP", 0, 0xFFFF, anytoneVoiceFrame, DMR_DATA_PRIVACY_BLOCK, 0, NULL },
-#if CONFIG_DMR_KENWOOD_SCRAMBLER
-	[DMR_PRIVACY_KENWOOD] = { "Kenwood 15-bit", 1, 32767, kenwoodVoiceFrame, DMR_DATA_PRIVACY_BLOCK, 0, NULL },
+#if CONFIG_DMR_SCR15
+	[DMR_PRIVACY_SCR15] = { "15-bit scrambler", 1, 32767, scr15VoiceFrame, DMR_DATA_PRIVACY_BLOCK, 0, NULL },
 #endif
 };
 

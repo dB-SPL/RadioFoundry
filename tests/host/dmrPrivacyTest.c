@@ -268,16 +268,16 @@ static void testData(void)
 	// The key ranges and names come from the same table
 	CHECK(dmrPrivacyKeyIsValid(DMR_PRIVACY_MOTOROLA_BP, 255) && !dmrPrivacyKeyIsValid(DMR_PRIVACY_MOTOROLA_BP, 256) &&
 	      dmrPrivacyKeyIsValid(DMR_PRIVACY_ANYTONE_BP, 0) && !dmrPrivacyKeyIsValid(DMR_PRIVACY_OFF, 0) &&
-	      !dmrPrivacyKeyIsValid((DMR_PRIVACY_KENWOOD + 1), 1) && !dmrPrivacyKeyIsValid((DMR_PRIVACY_KENWOOD + 1), 0),
+	      !dmrPrivacyKeyIsValid((DMR_PRIVACY_SCR15 + 1), 1) && !dmrPrivacyKeyIsValid((DMR_PRIVACY_SCR15 + 1), 0),
 	      "key ranges");
 	CHECK(dmrPrivacyKeyMax(DMR_PRIVACY_MOTOROLA_BP) == 255 && dmrPrivacyKeyMax(DMR_PRIVACY_ANYTONE_BP) == 0xFFFF,
 	      "key max");
 	CHECK(strcmp(dmrPrivacyTypeName(DMR_PRIVACY_MOTOROLA_BP), "Moto BP") == 0 &&
-	      strcmp(dmrPrivacyTypeName((DMR_PRIVACY_KENWOOD + 1)), "Off") == 0, "names");
+	      strcmp(dmrPrivacyTypeName((DMR_PRIVACY_SCR15 + 1)), "Off") == 0, "names");
 }
 
-#if CONFIG_DMR_KENWOOD_SCRAMBLER
-static void testKenwood(void)
+#if CONFIG_DMR_SCR15
+static void testScr15(void)
 {
 	// Second frame of the first burst from the seed-1 reference capture.
 	const uint8_t raw[] = { 0xe8, 0xf2, 0xbb, 0x6e, 0x4b, 0x02, 0x80 };
@@ -286,15 +286,15 @@ static void testKenwood(void)
 	for (unsigned i = 0; i < sizeof bits; i++)
 		bits[i] = (raw[i / 8] >> (7 - i % 8)) & 1u;
 	dmrPrivacyAmbeEncode(bits, burst + 9);
-	dmrPrivacyApplyBurst(DMR_PRIVACY_KENWOOD, 1, burst, 0, true);
+	dmrPrivacyApplyBurst(DMR_PRIVACY_SCR15, 1, burst, 0, true);
 	dmrPrivacyAmbeExtract(burst + 9, bits);
 	bool match = true;
 	for (unsigned i = 0; i < sizeof bits; i++)
 		match = match && bits[i] == ((expected[i / 8] >> (7 - i % 8)) & 1u);
-	CHECK(match, "Kenwood RX matches the known-key replay");
-	CHECK(!dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD, 0) &&
-	      dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD, 32767) &&
-	      !dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD, 32768), "Kenwood seed range");
+	CHECK(match, "SCR15 RX matches the known-key replay");
+	CHECK(!dmrPrivacyKeyIsValid(DMR_PRIVACY_SCR15, 0) &&
+	      dmrPrivacyKeyIsValid(DMR_PRIVACY_SCR15, 32767) &&
+	      !dmrPrivacyKeyIsValid(DMR_PRIVACY_SCR15, 32768), "SCR15 seed range");
 }
 #endif
 
@@ -304,8 +304,8 @@ int main(void)
 	testFec();
 	testMotorolaBP();
 	testAnytoneBP();
-#if CONFIG_DMR_KENWOOD_SCRAMBLER
-	testKenwood();
+#if CONFIG_DMR_SCR15
+	testScr15();
 #endif
 	testSignaling();
 	testData();

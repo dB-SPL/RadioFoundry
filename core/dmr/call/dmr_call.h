@@ -129,7 +129,7 @@ typedef struct {
 	uint8_t tx_svc;			// voice LC service options (privacy bit, emergency, priority)
 	dmr_privacy_fn privacy;		// NULL = none: bursts with PI set are not played
 	void *privacy_ctx;
-#if CONFIG_DMR_KENWOOD_SCRAMBLER
+#if CONFIG_DMR_SCR15
 	bool tx_static_required;
 	bool tx_static_allowed;
 	bool tx_pf;

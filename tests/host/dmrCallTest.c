@@ -2473,8 +2473,8 @@ static void test_privacy_hook(void)
 	CHECK(privacy_calls > 0);
 }
 
-#if CONFIG_DMR_KENWOOD_SCRAMBLER
-static void test_kenwood_privacy(void)
+#if CONFIG_DMR_SCR15
+static void test_scr15_privacy(void)
 {
 	dmr_call_config_t c = base_cfg();
 	uint8_t lc[9];
@@ -2484,21 +2484,21 @@ static void test_kenwood_privacy(void)
 	c.privacy = privacy_xor;
 	c.tx_fid = 0x20;
 	c.tx_svc = DMR_SVC_PRIVACY;
-	for (unsigned kenwood = 0; kenwood < 2; kenwood++) {
+	for (unsigned scr15 = 0; scr15 < 2; scr15++) {
 		setup(&c);
 		privacy_calls = 0;
 		mk_lc(lc, 0, TG_TALK, 9997030);
-		lc[0] |= kenwood ? 0x80 : 0;
-		lc[1] = kenwood ? 0x20 : 0x10;
+		lc[0] |= scr15 ? 0x80 : 0;
+		lc[1] = scr15 ? 0x20 : 0x10;
 		lc[2] = DMR_SVC_PRIVACY;
 		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
 		run_ms(60);
 		rx_voice(0, 1, 0, DMR_SYNC_MS, &frame, NULL, true);
 		run_ms(60);
 		CHECK(V()->caller.encrypted);
-		CHECK(V()->phase == (kenwood ? DMR_CALL_PHASE_RX_VOICE : DMR_CALL_PHASE_RX_BUSY));
-		CHECK(sink_log.frames == (kenwood ? 3u : 0u));
-		CHECK(privacy_calls == kenwood);
+		CHECK(V()->phase == (scr15 ? DMR_CALL_PHASE_RX_VOICE : DMR_CALL_PHASE_RX_BUSY));
+		CHECK(sink_log.frames == (scr15 ? 3u : 0u));
+		CHECK(privacy_calls == scr15);
 	}
 
 	setup(&c);
@@ -3938,8 +3938,8 @@ int main(void)
 	test_late_entry();
 	test_alias_and_privacy();
 	test_privacy_hook();
-#if CONFIG_DMR_KENWOOD_SCRAMBLER
-	test_kenwood_privacy();
+#if CONFIG_DMR_SCR15
+	test_scr15_privacy();
 #endif
 	test_emergency_tx();
 	test_impolite_over_call();
