@@ -71,7 +71,8 @@ uint8_t dmrPrivacyServiceOptions(dmrPrivacyType_t type, uint8_t serviceOptions)
 
 uint8_t dmrPrivacyFID(dmrPrivacyType_t type, uint8_t fid)
 {
-	return ((type != DMR_PRIVACY_OFF) ? DMR_PRIVACY_FID : fid);
+	return type == DMR_PRIVACY_KENWOOD ? DMR_PRIVACY_KENWOOD_FID :
+	       type != DMR_PRIVACY_OFF ? DMR_PRIVACY_FID : fid;
 }
 
 bool dmrPrivacyLCIsPrivate(const uint8_t *lc)
@@ -259,17 +260,33 @@ typedef struct
 	void (*dataCrypt)(uint16_t key, uint32_t mi, uint8_t *data, int length);
 } privacyScheme_t;
 
-static const privacyScheme_t SCHEMES[DMR_PRIVACY_NUM_TYPES] = {
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+// Seed and phase are independent of lost bursts: every burst A starts a new sequence.
+static void kenwoodVoiceFrame(uint16_t state, uint8_t *bits, int frameIndex)
+{
+	for (int offset = frameIndex * DMR_PRIVACY_AMBE_FRAME_BITS; offset > 0; offset--)
+		state = (uint16_t)((state >> 1) | (((state ^ (state >> 1)) & 1u) << 14));
+	for (int i = 0; i < DMR_PRIVACY_AMBE_FRAME_BITS; i++) {
+		bits[i] ^= (uint8_t)(state & 1u);
+		state = (uint16_t)((state >> 1) | (((state ^ (state >> 1)) & 1u) << 14));
+	}
+}
+#endif
+
+static const privacyScheme_t SCHEMES[] = {
 	[DMR_PRIVACY_OFF] = { "Off", 0, 0, NULL, DMR_DATA_PRIVACY_CLEAR, 0, NULL },
 	[DMR_PRIVACY_MOTOROLA_BP] = { "Moto BP", 1, 255, motorolaVoiceFrame, DMR_DATA_PRIVACY_ENCRYPT, DMR_DATA_ALG_BASIC,
 									motorolaData },
 	// No data form is defined for this scheme: data would go in the clear, so none is sent
 	[DMR_PRIVACY_ANYTONE_BP] = { "Anytone BP", 0, 0xFFFF, anytoneVoiceFrame, DMR_DATA_PRIVACY_BLOCK, 0, NULL },
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+	[DMR_PRIVACY_KENWOOD] = { "Kenwood 15-bit", 1, 32767, kenwoodVoiceFrame, DMR_DATA_PRIVACY_BLOCK, 0, NULL },
+#endif
 };
 
 static const privacyScheme_t *scheme(dmrPrivacyType_t type)
 {
-	return ((unsigned)type < DMR_PRIVACY_NUM_TYPES) ? &SCHEMES[type] : &SCHEMES[DMR_PRIVACY_OFF];
+	return ((unsigned)type < sizeof SCHEMES / sizeof SCHEMES[0]) ? &SCHEMES[type] : &SCHEMES[DMR_PRIVACY_OFF];
 }
 
 bool dmrPrivacyKeyIsValid(dmrPrivacyType_t type, uint16_t key)
@@ -277,7 +294,7 @@ bool dmrPrivacyKeyIsValid(dmrPrivacyType_t type, uint16_t key)
 	const privacyScheme_t *s = scheme(type);
 
 	// scheme() maps an unknown type to Off's entry, whose range would take key 0
-	return (type != DMR_PRIVACY_OFF) && ((unsigned)type < DMR_PRIVACY_NUM_TYPES) && (key >= s->keyMin) &&
+	return (type != DMR_PRIVACY_OFF) && (s->voiceFrame != NULL) && (key >= s->keyMin) &&
 			(key <= s->keyMax);
 }
 
@@ -304,7 +321,7 @@ bool dmrPrivacyDataCrypt(const dmrPrivacyKey_t *key, uint8_t alg, uint32_t mi, u
 }
 void dmrPrivacyApplyBurst(dmrPrivacyType_t type, uint16_t key, uint8_t *ambe, uint8_t voiceSequence, bool correctErrors)
 {
-	if ((type == DMR_PRIVACY_OFF) || (type >= DMR_PRIVACY_NUM_TYPES) || (voiceSequence >= (FRAMES_PER_SUPERFRAME / DMR_PRIVACY_AMBE_BURST_FRAMES)))
+	if (!dmrPrivacyKeyIsValid(type, key) || (voiceSequence >= (FRAMES_PER_SUPERFRAME / DMR_PRIVACY_AMBE_BURST_FRAMES)))
 	{
 		return;
 	}

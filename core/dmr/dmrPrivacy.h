@@ -27,10 +27,12 @@ typedef enum
 	DMR_PRIVACY_OFF = 0,
 	DMR_PRIVACY_MOTOROLA_BP,  // Motorola Basic Privacy, key 1-255
 	DMR_PRIVACY_ANYTONE_BP,   // Anytone 16-bit Basic Privacy, key 0x0000-0xFFFF
-	DMR_PRIVACY_NUM_TYPES
+	DMR_PRIVACY_NUM_TYPES,    // count of radio-wide Basic Privacy types
+	DMR_PRIVACY_KENWOOD = DMR_PRIVACY_NUM_TYPES
 } dmrPrivacyType_t;
 
 #define DMR_PRIVACY_FID                 0x10 // FID sent in the voice LC of a private call (Motorola)
+#define DMR_PRIVACY_KENWOOD_FID         0x20
 #define DMR_PRIVACY_SERVICE_OPTION      0x40 // Privacy bit of the Service Options (ETSI TS 102 361-2 7.2.1)
 
 #define DMR_PRIVACY_AMBE_FRAME_BITS     49

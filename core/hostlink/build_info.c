@@ -95,6 +95,9 @@ static const char features[] =
 #if CONFIG_DMR_ROAMING
 	"DMR_ROAMING,"
 #endif
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+	"DMR_KENWOOD_SCRAMBLER,"
+#endif
 #if CONFIG_DMR_AES
 	"DMR_AES,"
 #endif

@@ -2473,6 +2473,45 @@ static void test_privacy_hook(void)
 	CHECK(privacy_calls > 0);
 }
 
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+static void test_kenwood_privacy(void)
+{
+	dmr_call_config_t c = base_cfg();
+	uint8_t lc[9];
+	unsigned frame = 1;
+
+	c.tx_static_required = c.tx_static_allowed = c.tx_pf = true;
+	c.privacy = privacy_xor;
+	c.tx_fid = 0x20;
+	c.tx_svc = DMR_SVC_PRIVACY;
+	for (unsigned kenwood = 0; kenwood < 2; kenwood++) {
+		setup(&c);
+		privacy_calls = 0;
+		mk_lc(lc, 0, TG_TALK, 9997030);
+		lc[0] |= kenwood ? 0x80 : 0;
+		lc[1] = kenwood ? 0x20 : 0x10;
+		lc[2] = DMR_SVC_PRIVACY;
+		rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+		run_ms(60);
+		rx_voice(0, 1, 0, DMR_SYNC_MS, &frame, NULL, true);
+		run_ms(60);
+		CHECK(V()->caller.encrypted);
+		CHECK(V()->phase == (kenwood ? DMR_CALL_PHASE_RX_VOICE : DMR_CALL_PHASE_RX_BUSY));
+		CHECK(sink_log.frames == (kenwood ? 3u : 0u));
+		CHECK(privacy_calls == kenwood);
+	}
+
+	setup(&c);
+	dmr_call_ptt(true);
+	run_ms(500);
+	dmr_call_ptt(false);
+	run_ms(600);
+	CHECK(sim.air[0].payload[0] == 0x80 && sim.air[0].payload[1] == 0x20 &&
+	      sim.air[0].payload[2] == DMR_SVC_PRIVACY);
+	CHECK(sim.emb_lc_set && sim.emb_lc[0] == 0x80 && sim.emb_lc[1] == 0x20);
+}
+#endif
+
 // An emergency call (docs/spec/dmr-emergency.md 3): the emergency service option in the voice LC headers, the embedded
 // LC and the terminator, sent with impolite access as the radio core sets it in emergency
 static void test_emergency_tx(void)
@@ -3899,6 +3938,9 @@ int main(void)
 	test_late_entry();
 	test_alias_and_privacy();
 	test_privacy_hook();
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+	test_kenwood_privacy();
+#endif
 	test_emergency_tx();
 	test_impolite_over_call();
 	test_modem_color_code();

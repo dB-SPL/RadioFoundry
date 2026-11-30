@@ -794,6 +794,19 @@ static bool crypt_rx(uint8_t v[DMR_VOICE_BYTES], uint8_t i)
 
 // slot: the modem's slot counter for the burst (0 = none). Bursts may arrive in batches, so a repeat is told by the
 // burst index and the slot counter, never by arrival time (that is only the fallback for a modem without a counter)
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+static bool static_privacy_matches(void)
+{
+	bool kenwood = (s.call_lc[0] & 0x80) != 0 && s.call_lc[1] == 0x20 &&
+		       (s.call_lc[2] & DMR_SVC_PRIVACY) != 0;
+	if (s.view.caller.pi_header)
+		return s.cfg.crypt != NULL;
+	if (s.cfg.tx_static_required)
+		return s.cfg.privacy && (s.cfg.tx_pf ? kenwood : s.call_lc[1] == s.cfg.tx_fid);
+	return !kenwood && s.cfg.privacy;
+}
+#endif
+
 static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 {
 	uint8_t i = b->voice_index % 6;
@@ -842,6 +855,10 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
 	bool drop = pi ? !s.cfg.crypt || !crypt_rx(v, i) : !s.cfg.privacy;
 #else
 	bool drop = pi || !s.cfg.privacy;
+#endif
+
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+	drop = drop || !static_privacy_matches();
 #endif
 	if (enc && drop) {
 		stats.rx_enc_dropped++;
@@ -1531,6 +1548,9 @@ static void tx_start_voice(uint32_t now)
 	dmr_lc_t l = {
 		.flco = t.private_call ? DMR_FLCO_UNIT_VOICE : DMR_FLCO_GROUP_VOICE,
 		.fid = s.cfg.tx_fid,
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+		.pf = s.cfg.tx_pf,
+#endif
 		.svc = s.cfg.tx_svc,
 		.dst = t.id & DMR_ID_MAX,
 		.src = s.cfg.own_id & DMR_ID_MAX,
@@ -1556,7 +1576,11 @@ static void tx_start_voice(uint32_t now)
 #else
 	bool crypt = false;
 #endif
-	if ((s.cfg.tx_crypt_required || s.cfg.tx_crypt_alg != 0) && !crypt) {
+	if (((s.cfg.tx_crypt_required || s.cfg.tx_crypt_alg != 0) && !crypt)
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+	    || (s.cfg.tx_static_required && (!s.cfg.tx_static_allowed || !s.cfg.privacy))
+#endif
+	   ) {
 		tx_deny(DMR_TX_ERR_CRYPT);
 		return;
 	}
@@ -2289,6 +2313,10 @@ static void view_update(uint32_t now)
 	default:
 		phase = s.rx == RXC_PLAY ? DMR_CALL_PHASE_RX_VOICE
 					 : (s.rx == RXC_OTHER ? DMR_CALL_PHASE_RX_BUSY : DMR_CALL_PHASE_IDLE);
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+		if (phase == DMR_CALL_PHASE_RX_VOICE && s.view.caller.encrypted && !static_privacy_matches())
+			phase = DMR_CALL_PHASE_RX_BUSY;
+#endif
 		break;
 	}
 

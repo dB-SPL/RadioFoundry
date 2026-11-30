@@ -232,6 +232,12 @@ before a late entry is attached to that call, and a call that fades and resumes 
 static keystream can't undo an MI-based scheme, so such a call plays only through the crypt hook (`dmr_crypt_fn`,
 5.1) with a key for its algorithm and key ID; otherwise it is dropped as `rx_enc_dropped`. We send PI headers only for our own AES overs (5.1).
 
+The experimental Kenwood 15-bit voice scrambler uses a seed of 1 to 32767 on the 49 AMBE parameter bits at
+their A–F superframe position. The voice hook applies the transform in both directions. Link control carries
+PF, FID 0x20 and the service-options privacy bit. A configured receive hook accepts that signature without
+a PI header. The preview exposes the transform and call-stack configuration for tests. Key provisioning
+and activation on stored channels are outside this preview.
+
 ### 5.1 AES-256 with a message indicator
 
 The scheme behind PI headers with algorithm ID 0x25, as other radios send it (`CONFIG_DMR_AES`, `core/dmr/dmrAes.c`).

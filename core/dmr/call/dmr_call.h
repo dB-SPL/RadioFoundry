@@ -24,6 +24,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include "config.h"
 #include "hal_dmr_modem.h"
 #include "dmr/call/dmr_lc.h"
 
@@ -128,6 +129,11 @@ typedef struct {
 	uint8_t tx_svc;			// voice LC service options (privacy bit, emergency, priority)
 	dmr_privacy_fn privacy;		// NULL = none: bursts with PI set are not played
 	void *privacy_ctx;
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+	bool tx_static_required;
+	bool tx_static_allowed;
+	bool tx_pf;
+#endif
 	dmr_crypt_fn crypt;		// NULL = none: calls with a PI header are not played
 	void *crypt_ctx;
 	// Our overs through crypt (tx_crypt_alg != 0, crypt and crypt_mi set): a PI header after the voice LC headers

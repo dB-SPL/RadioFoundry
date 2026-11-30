@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "config.h"
 #include "dmr/dmrPrivacy.h"
 #include "dmr/dmrData.h"
 #include "dmr/ambe/ambeFec.h"
@@ -267,13 +268,35 @@ static void testData(void)
 	// The key ranges and names come from the same table
 	CHECK(dmrPrivacyKeyIsValid(DMR_PRIVACY_MOTOROLA_BP, 255) && !dmrPrivacyKeyIsValid(DMR_PRIVACY_MOTOROLA_BP, 256) &&
 	      dmrPrivacyKeyIsValid(DMR_PRIVACY_ANYTONE_BP, 0) && !dmrPrivacyKeyIsValid(DMR_PRIVACY_OFF, 0) &&
-	      !dmrPrivacyKeyIsValid(DMR_PRIVACY_NUM_TYPES, 1) && !dmrPrivacyKeyIsValid(DMR_PRIVACY_NUM_TYPES, 0),
+	      !dmrPrivacyKeyIsValid((DMR_PRIVACY_KENWOOD + 1), 1) && !dmrPrivacyKeyIsValid((DMR_PRIVACY_KENWOOD + 1), 0),
 	      "key ranges");
 	CHECK(dmrPrivacyKeyMax(DMR_PRIVACY_MOTOROLA_BP) == 255 && dmrPrivacyKeyMax(DMR_PRIVACY_ANYTONE_BP) == 0xFFFF,
 	      "key max");
 	CHECK(strcmp(dmrPrivacyTypeName(DMR_PRIVACY_MOTOROLA_BP), "Moto BP") == 0 &&
-	      strcmp(dmrPrivacyTypeName(DMR_PRIVACY_NUM_TYPES), "Off") == 0, "names");
+	      strcmp(dmrPrivacyTypeName((DMR_PRIVACY_KENWOOD + 1)), "Off") == 0, "names");
 }
+
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+static void testKenwood(void)
+{
+	// Second frame of the first burst from the seed-1 reference capture.
+	const uint8_t raw[] = { 0xe8, 0xf2, 0xbb, 0x6e, 0x4b, 0x02, 0x80 };
+	const uint8_t expected[] = { 0xe8, 0x02, 0xb9, 0x4e, 0x47, 0xc2, 0x80 };
+	uint8_t burst[27] = { 0 }, bits[49];
+	for (unsigned i = 0; i < sizeof bits; i++)
+		bits[i] = (raw[i / 8] >> (7 - i % 8)) & 1u;
+	dmrPrivacyAmbeEncode(bits, burst + 9);
+	dmrPrivacyApplyBurst(DMR_PRIVACY_KENWOOD, 1, burst, 0, true);
+	dmrPrivacyAmbeExtract(burst + 9, bits);
+	bool match = true;
+	for (unsigned i = 0; i < sizeof bits; i++)
+		match = match && bits[i] == ((expected[i / 8] >> (7 - i % 8)) & 1u);
+	CHECK(match, "Kenwood RX matches the known-key replay");
+	CHECK(!dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD, 0) &&
+	      dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD, 32767) &&
+	      !dmrPrivacyKeyIsValid(DMR_PRIVACY_KENWOOD, 32768), "Kenwood seed range");
+}
+#endif
 
 int main(void)
 {
@@ -281,6 +304,9 @@ int main(void)
 	testFec();
 	testMotorolaBP();
 	testAnytoneBP();
+#if CONFIG_DMR_KENWOOD_SCRAMBLER
+	testKenwood();
+#endif
 	testSignaling();
 	testData();
 
