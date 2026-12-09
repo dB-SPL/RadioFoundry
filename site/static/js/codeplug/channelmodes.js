@@ -17,7 +17,7 @@
 
 import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS } from "./kv.js";
 import { getName, putName } from "./fields.js";
-import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js";
+import { KINDS, kindRow, typeRow, radioRuns, featureList } from "./modes.js";
 import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js";
 
 export const MODE_KEY = { system: 0x0100, entry: 0x0200, secret: 0x0300, tag: 0x0400, setting: 0x0A00, traffic: 0x1900 };
@@ -57,6 +57,10 @@ export function encodeTag(t) {
 
 // A tag is live for a channel record (2.3): the record's name, and a stand-in shape unless the base stands on its own
 export const tagLive = (t, rec) => !!t && !!rec && t.check === nameCheck(rec.name) && ((t.flags & TAG.baseOwn) !== 0 || (rec.mode === "dmr" && rec.rxOnly));
+
+export function modeTxUnsupported(c, features) {
+	return !!kindRow(c.kind)?.module.txUnsupported?.(c.params, featureList(features));
+}
 
 // A system record's header (7.1) and its block; null when the value is no system
 export function decodeSystemRecord(v) {

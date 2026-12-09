@@ -487,6 +487,18 @@ static void air_step(void);	// with the far radio's engine, below
 static bool far_on_air(void) { return false; }
 #endif
 
+#if CONFIG_NXDN_AES
+static uint32_t nxdn_test_uid;
+
+static bool nxdn_test_chip(hal_chip_t *chip)
+{
+	*chip = (hal_chip_t){ .uid = { nxdn_test_uid, 0, 0 } };
+	return nxdn_test_uid != 0;
+}
+
+static const hal_system_t nxdn_test_system = { .chip = nxdn_test_chip };
+#endif
+
 const board_t board = {
 	.name = "fake",
 	.hwopts = fake_hwopts,
@@ -512,6 +524,9 @@ const board_t board = {
 	.dmr = &sim_modem,
 	.audio = &fake_audio,
 	.vocoder = &fake_vocoder,
+#if CONFIG_NXDN_AES
+	.system = &nxdn_test_system,
+#endif
 #if CONFIG_AIR
 	.air = &fake_air0,
 #endif
@@ -9303,6 +9318,15 @@ bool nxdn_system_load(uint8_t system, uint16_t *own_id)
 		return false;
 	return true;
 }
+#if CONFIG_NXDN_AES
+bool nxdn_system_aes_key(uint8_t system, uint8_t id, uint8_t key[AES256_KEY_BYTES])
+{
+	if (system != 2 || id != 12)
+		return false;
+	memset(key, 0x51, AES256_KEY_BYTES);
+	return true;
+}
+#endif
 #if CONFIG_NXDN_SCRAMBLER
 uint16_t nxdn_system_key(uint8_t system, uint8_t cipher, uint8_t id)
 {
@@ -9809,12 +9833,107 @@ static void test_nxdn_system(void)
 }
 #endif
 
+#if CONFIG_NXDN_AES
+static void set_nxdn_saved_seed(uint64_t seed)
+{
+	settings_t *st = settings_begin();
+	st->nxdn_aes_seed_hi = (uint32_t)(seed >> 32);
+	st->nxdn_aes_seed_lo = (uint32_t)seed;
+	settings_end(now);
+	CHECK(settings_flush());
+}
+
+static uint64_t nxdn_aes_over(void)
+{
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state == RS_TX && hw.keyed);
+	for (unsigned i = 0; i < 60 && !(nfar.rx.active && nfar.rx.call.iv); i++)
+		run(10);
+	CHECK(nfar.rx.active && nfar.rx.call.vcall.cipher == NXDN_CIPHER_AES && nfar.rx.call.iv);
+	uint64_t seed = nfar.rx.aes_pending ? nfar.rx.aes_pending : nfar.rx.aes_seed;
+	req(RREQ_PTT, 0);
+	run(500);
+	return seed;
+}
+
+static uint64_t nxdn_aes_fresh_reservation(uint32_t uid)
+{
+	radio_nxdn_end();
+	set_nxdn_saved_seed(0);
+	nxdn_test_uid = uid;
+	start();	// each simulated radio starts with the same uptime and key
+	req(RREQ_ZONE_POS, 2);
+	run(50);
+	CHECK(settings_flush());
+	return (uint64_t)SETTINGS_FIELD(nxdn_aes_seed_hi) << 32 | SETTINGS_FIELD(nxdn_aes_seed_lo);
+}
+
+static void test_nxdn_aes_reservation(void)
+{
+	const uint64_t initial = UINT64_C(0xabcdef1234567890);
+
+	setup_codeplug_nxdn();
+	chans[3].kind = CODEPLUG_KIND_NXDN;
+	chans[3].system = 2;
+	stored_nxdn[3] = (nxdn_conv_cfg_t){ .conv = { .rate9600 = true, .rx_ran = 7, .tx_ran = 7 },
+					    .unit_id = 4321, .target = 20, .tx_cipher = NXDN_CIPHER_AES, .tx_key_id = 12 };
+	sim_flash_create(0x40000u, &reset_map);
+	CHECK(storage_init());
+	settings_init();
+	set_nxdn_saved_seed(initial);
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(50);	// the next reservation is in RAM, waiting for the flash write
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state != RS_TX && !hw.keyed);
+	req(RREQ_PTT, 0);
+	CHECK(settings_flush());
+	run(50);
+	nfar_begin(true, 7, 2001, false, 20);
+	CHECK(nxdn_aes_over() == initial);
+	CHECK(nxdn_aes_over() == nxdn_aes_next_reservation(initial));
+
+	uint64_t end = (uint64_t)SETTINGS_FIELD(nxdn_aes_seed_hi) << 32 | SETTINGS_FIELD(nxdn_aes_seed_lo);
+	CHECK(end != initial && settings_nxdn_aes_seed_is_saved(end));
+	set_nxdn_saved_seed(initial);	// simulate a stale settings record restored while powered on
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.state != RS_TX && !hw.keyed);
+	req(RREQ_PTT, 0);
+	run(50);
+	CHECK(settings_flush() && settings_nxdn_aes_seed_is_saved(end));
+	nfar_stop();
+	radio_nxdn_end();
+	start();
+	req(RREQ_ZONE_POS, 2);
+	run(50);
+	CHECK(settings_flush());
+	run(50);
+	nfar_begin(true, 7, 2001, false, 20);
+	CHECK(nxdn_aes_over() == end);
+
+	nfar_stop();
+	uint64_t first_radio = nxdn_aes_fresh_reservation(1);
+	uint64_t second_radio = nxdn_aes_fresh_reservation(2);
+	CHECK(first_radio != 0 && second_radio != 0 && first_radio != second_radio);
+	nxdn_test_uid = 0;
+	radio_nxdn_end();
+	memset(stored_nxdn, 0, sizeof(stored_nxdn));
+	sim_flash.map = NULL;
+	storage_init();
+	settings_init();
+	sim_flash_free();
+}
+#endif
+
 static void test_nxdn(void)
 {
 	test_nxdn_rx();
 	test_nxdn_tx();
 #if CONFIG_NXDN_SCRAMBLER
 	test_nxdn_system();
+#endif
+#if CONFIG_NXDN_AES
+	test_nxdn_aes_reservation();
 #endif
 	test_nxdn_mode();
 	test_nxdn_stored();

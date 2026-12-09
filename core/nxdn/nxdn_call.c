@@ -160,8 +160,12 @@ static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *m
 		}
 		break;
 	case NXDN_MSG_VCALL_IV:
+		// An IV belongs to a VCALL that already identified an IV-based cipher.
+		if (!c->active || !c->call.have_vcall ||
+		    (c->call.vcall.cipher != NXDN_CIPHER_AES && c->call.vcall.cipher != NXDN_CIPHER_DES))
+			break;
 #if CONFIG_NXDN_AES
-		if (c->active && c->call.have_vcall && c->call.vcall.cipher == NXDN_CIPHER_AES && (head || sacch_msg)) {
+		if (c->call.vcall.cipher == NXDN_CIPHER_AES && (head || sacch_msg)) {
 			uint64_t seed = nxdn_aes_read_seed(msg + 1);
 
 			if (head || !c->call.aes_ready ||
@@ -173,8 +177,7 @@ static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *m
 			}
 		}
 #endif
-		// DES and AES calls send it (TS 1-B 4.1.5): the call is encrypted whatever else is lost
-		if (c->active && !c->call.iv) {
+		if (!c->call.iv) {
 			c->call.iv = true;
 			if (c->sink->update)
 				c->sink->update(&c->call, c->ctx);
@@ -382,7 +385,7 @@ static void tx_frame(nxdn_call_tx_t *t, uint8_t state)
 	}
 }
 
-void nxdn_call_tx_begin(nxdn_call_tx_t *t, const nxdn_vcall_t *v, uint8_t ran, uint8_t dir, bool rate9600)
+static void tx_begin(nxdn_call_tx_t *t, const nxdn_vcall_t *v, uint8_t ran, uint8_t dir, bool rate9600)
 {
 	nxdn_vcall_t rel = *v;
 
@@ -396,14 +399,33 @@ void nxdn_call_tx_begin(nxdn_call_tx_t *t, const nxdn_vcall_t *v, uint8_t ran, u
 	tx_frame(t, TX_PRE);
 }
 
-#if CONFIG_NXDN_AES
-void nxdn_call_tx_aes(nxdn_call_tx_t *t, const aes256_ctx_t *key, uint64_t seed)
+void nxdn_call_tx_begin(nxdn_call_tx_t *t, const nxdn_vcall_t *v, uint8_t ran, uint8_t dir, bool rate9600)
 {
+	if (v->cipher == NXDN_CIPHER_AES) {
+		// An AES call must acquire both its key and its IV before it can produce any symbols.
+		memset(t, 0, sizeof *t);
+		t->state = TX_DONE;
+		return;
+	}
+	tx_begin(t, v, ran, dir, rate9600);
+}
+
+#if CONFIG_NXDN_AES
+bool nxdn_call_tx_begin_aes(nxdn_call_tx_t *t, const nxdn_vcall_t *v, uint8_t ran, uint8_t dir, bool rate9600,
+			  const aes256_ctx_t *key, uint64_t seed)
+{
+	if (v->cipher != NXDN_CIPHER_AES || !key || !seed) {
+		aes256Wipe(t, sizeof *t);
+		t->state = TX_DONE;
+		return false;
+	}
+	tx_begin(t, v, ran, dir, rate9600);
 	t->aes_seed = seed;
 	t->aes_sessions = 1;
 	t->aes_iv[0] = NXDN_MSG_VCALL_IV;
 	nxdn_aes_write_seed(t->aes_iv + 1, seed);
 	nxdn_aes_start(&t->aes, key, seed);
+	return true;
 }
 
 static void aes_tx_boundary(nxdn_call_tx_t *t)

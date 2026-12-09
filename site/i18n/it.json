@@ -2042,7 +2042,7 @@
  "editor.nxdn.duplicate_key": "L’ID chiave {id} è già in uso per questo algoritmo.",
  "editor.nxdn.tx_key": "Chiave di trasmissione",
  "editor.nxdn.tx_clear": "In chiaro",
- "editor.nxdn.tx_key_help": "Seleziona un algoritmo e un ID chiave di questo sistema. Il firmware privo di supporto per le chiavi di sistema NXDN può trasmettere in chiaro.",
+ "editor.nxdn.tx_key_help": "Seleziona un algoritmo e un ID chiave di questo sistema. Per trasmettere serve una radio connessa che dichiari il supporto per l’algoritmo selezionato. Le esportazioni binarie e TFTP impostano i canali NXDN cifrati in sola ricezione.",
  "editor.nxdn.rate": "Velocità",
  "editor.nxdn.rate9600": "9600 bit/s",
  "editor.nxdn.rate4800": "4800 bit/s",

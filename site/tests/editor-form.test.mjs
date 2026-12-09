@@ -133,6 +133,29 @@ test("channel form: the AES key list follows a change of system and keeps a key 
 	assert.equal(saved.params.id, 2);
 });
 
+test("channel form: RX Only follows the selected NXDN cipher and preserves the user's TX setting", () => {
+	const m = empty(), system = newSystem(m, 4, "Ops");
+	system.trafficKeys = [{ id: 7, seed: 1234 }, { id: 7, algorithm: 3, key: "AB".repeat(32) }];
+	m.systems.push(system);
+	const c = newChannel({ name: "NXDN", rxHz: 451250000, txHz: 451250000 });
+	m.channels.push(c);
+	let saved = null;
+	const form = openForm(channelForm(m, t, { features: "NXDN,NXDN_SCRAMBLER" }), c, (work) => (saved = work));
+	form.pick("mode", kindName(4));
+	form.pick("k4.system", "Ops");
+	const rxOnly = form.input("rxOnly");
+	form.pick("k4.txKeyId", "7 · editor.nxdn.aes256");
+	assert.equal(rxOnly.checked, true);
+	assert.equal(rxOnly.disabled, true);
+	form.pick("k4.txKeyId", "7 · editor.nxdn.scrambler");
+	assert.equal(rxOnly.checked, false);
+	assert.equal(rxOnly.disabled, false);
+	form.pick("k4.txKeyId", "7 · editor.nxdn.aes256");
+	form.save();
+	assert.equal(saved.tagTx, true);
+	assert.equal(saved.params.txCipher, 3);
+});
+
 // ---- The system form (modesview.js), opened as the Systems tab's Edit button opens it
 
 const { systemsTab } = await import("../static/js/editor/modesview.js");

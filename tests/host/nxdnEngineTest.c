@@ -368,6 +368,24 @@ static void testSystemKeys(bool rate9600)
 
 #endif
 
+static void testAesBuilderRefusal(void)
+{
+	nxdn_vcall_t v = { .msg = NXDN_MSG_VCALL, .cipher = NXDN_CIPHER_AES };
+	nxdn_call_tx_t call;
+	uint16_t first;
+
+	nxdn_call_tx_begin(&call, &v, 5, NXDN_DIR_INBOUND, false);
+	CHECK(nxdn_call_tx_done(&call) && !nxdn_call_tx_ready(&call, &first),
+	      "the clear builder emits no symbols for an AES call");
+#if CONFIG_NXDN_AES
+	aes256_ctx_t key = { 0 };
+	CHECK(!nxdn_call_tx_begin_aes(&call, &v, 5, NXDN_DIR_INBOUND, false, NULL, 1) &&
+	      nxdn_call_tx_done(&call) && !nxdn_call_tx_ready(&call, &first), "AES builder emits no symbols without a key");
+	CHECK(!nxdn_call_tx_begin_aes(&call, &v, 5, NXDN_DIR_INBOUND, false, &key, 0) &&
+	      nxdn_call_tx_done(&call) && !nxdn_call_tx_ready(&call, &first), "AES builder emits no symbols without an IV");
+#endif
+}
+
 #if CONFIG_NXDN_AES
 static void testAesVoice(bool rate9600)
 {
@@ -506,11 +524,10 @@ static void testCall(bool rate9600)
 	nxdn_engine_end(&r[1].e);
 }
 
-// An encrypted call (as a radio with a key sends it: VCALL with the cipher, VCALL_IV in place of the VCALL in the
-// header's second FACCH1) delivered to radio 1 as symbols
-static void send_encrypted(void)
+// Synthetic encrypted-call signaling with dummy payload, for receivers that have no key or no AES support.
+static void send_with_iv(uint8_t cipher)
 {
-	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 1001, 77, NXDN_CIPHER_AES, 9 };
+	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 1001, 77, NXDN_CIPHER_NONE, 0 };
 	static uint8_t syms[NXDN_PREAMBLE_SYMS / 4 + 12 * NXDN_FRAME_BYTES + CHUNK_MAX / 4];
 	uint16_t at = 0;
 	nxdn_call_tx_t t;
@@ -518,6 +535,9 @@ static void send_encrypted(void)
 
 	memset(syms, 0x5F, sizeof syms);
 	nxdn_call_tx_begin(&t, &v, 5, NXDN_DIR_INBOUND, false);
+	v.cipher = cipher;
+	v.key_id = 9;
+	nxdn_vcall_build(&v, t.msg, sizeof t.msg);
 	while (!nxdn_call_tx_done(&t)) {
 		uint16_t first, n = nxdn_call_tx_ready(&t, &first);
 
@@ -629,7 +649,7 @@ static void testSquelch(void)
 	r[1].starts = 0;
 	r[1].nvoice = 0;
 	nxdn_engine_view(&r[1].e, &v);
-	send_encrypted();
+	send_with_iv(NXDN_CIPHER_AES);
 	{
 		nxdn_engine_view_t w;
 
@@ -638,6 +658,8 @@ static void testSquelch(void)
 		      r[1].nvoice == 0 && r[1].e.rx.stats.voice_held >= 28, "encrypted: calls %u cipher %u iv %u voice %u held %u",
 		      w.rx_calls, w.rx.vcall.cipher, w.rx.iv, r[1].nvoice, r[1].e.rx.stats.voice_held);
 	}
+	send_with_iv(NXDN_CIPHER_NONE);
+	CHECK(r[1].starts == 1 && r[1].nvoice > 0, "a stray IV cannot mute a clear call");
 	// A closed engine refuses
 	nxdn_engine_end(&r[0].e);
 	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "closed: no transmit");
@@ -848,6 +870,7 @@ static void testSoftModem(void)
 
 int main(void)
 {
+	testAesBuilderRefusal();
 #if CONFIG_NXDN_AES
 	testAesVoice(false);
 	testAesVoice(true);

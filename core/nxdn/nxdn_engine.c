@@ -288,12 +288,17 @@ bool nxdn_engine_tx_prepare(nxdn_engine_t *e)
 
 		e->tx_stop = e->tx_ended = false;
 		// A subscriber unit sends inbound, direct or through a repeater (table 5.2-2)
-		nxdn_call_tx_begin(&e->tx, &v, e->cfg.tx_ran, NXDN_DIR_INBOUND, e->cfg.rate9600);
-		e->tx.scramble_key = key;
 #if CONFIG_NXDN_AES
-		if (seed)
-			nxdn_call_tx_aes(&e->tx, &e->tx_aes_key, seed);
+		if (cipher == NXDN_CIPHER_AES) {
+			if (!nxdn_call_tx_begin_aes(&e->tx, &v, cfg->tx_ran, NXDN_DIR_INBOUND, cfg->rate9600,
+						    &e->tx_aes_key, seed))
+				return false;
+		} else
 #endif
+		{
+			nxdn_call_tx_begin(&e->tx, &v, cfg->tx_ran, NXDN_DIR_INBOUND, cfg->rate9600);
+			e->tx.scramble_key = key;
+		}
 	}
 	return air_session_tx_prime(&e->session);
 }

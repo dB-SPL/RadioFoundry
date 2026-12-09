@@ -2042,7 +2042,7 @@
  "editor.nxdn.duplicate_key": "Key ID {id} is already used for this algorithm.",
  "editor.nxdn.tx_key": "Transmit key",
  "editor.nxdn.tx_clear": "Clear",
- "editor.nxdn.tx_key_help": "Select an algorithm and key ID from this system. Firmware without NXDN system-key support may transmit in the clear.",
+ "editor.nxdn.tx_key_help": "Select an algorithm and key ID from this system. TX requires a connected radio that reports support for the selected algorithm. Binary and TFTP exports mark encrypted NXDN channels as RX Only.",
  "editor.nxdn.rate": "Rate",
  "editor.nxdn.rate9600": "9600 bit/s",
  "editor.nxdn.rate4800": "4800 bit/s",

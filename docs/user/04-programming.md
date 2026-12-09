@@ -195,6 +195,16 @@ In an **NXDN Conventional** system, add a traffic key, choose **AES-256** and se
 Key ID. Enter a 32-byte hexadecimal key or use **Generate**. The same system can contain
 scrambler keys, including one with the same Key ID. The channel's **Transmit key** names both
 the algorithm and ID. A missing transmit key or an IV reservation still being saved blocks TX.
+When the connected radio does not report support for the selected algorithm, the Codeplug
+Editor writes the channel as **RX Only**. Binary and TFTP exports also mark encrypted NXDN
+channels **RX Only** because the destination firmware is unknown.
+
+AES protects the voice payload. Unit and group IDs, the RAN, and the cipher and key ID are
+still visible on air. The radio can receive clear calls on an AES channel. AES voice has no
+authentication or replay detection. Anyone who can read the radio's codeplug can retrieve
+its traffic keys. Replace those keys if the radio is lost or before reusing a raw settings
+backup that could restore an older IV reservation. See the [feature matrix](../feature-matrix.md)
+for interoperability status.
 
 #### Encryption on amateur frequencies
 

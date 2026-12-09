@@ -259,7 +259,8 @@ typedef struct {
 
 void nxdn_call_tx_begin(nxdn_call_tx_t *t, const nxdn_vcall_t *v, uint8_t ran, uint8_t dir, bool rate9600);
 #if CONFIG_NXDN_AES
-void nxdn_call_tx_aes(nxdn_call_tx_t *t, const aes256_ctx_t *key, uint64_t seed);
+bool nxdn_call_tx_begin_aes(nxdn_call_tx_t *t, const nxdn_vcall_t *v, uint8_t ran, uint8_t dir, bool rate9600,
+			  const aes256_ctx_t *key, uint64_t seed);
 #endif
 uint16_t nxdn_call_tx_ready(const nxdn_call_tx_t *t, uint16_t *first);
 const uint8_t *nxdn_call_tx_syms(const nxdn_call_tx_t *t);

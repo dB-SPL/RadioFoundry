@@ -128,12 +128,14 @@ Receive:
 |---|---|
 | Header (non-superframe, two FACCH1 VCALL) | a call starts with its fields |
 | A superframe frame without a call | a call starts as a late entry; its fields come once the four SACCH parts (structures 1/4 to 4/4) are in, in order (TS 1-B 4.1.6) |
-| VCALL_IV in either FACCH1 | the call is encrypted |
+| VCALL_IV in either FACCH1 | an AES or DES VCALL can supply an IV |
 | Header VCALL with other fields during a call | the old call ended unseen: a new one starts |
 | TX_REL, or the signal lost | the call ends |
 
-Voice is handed on only once the VCALL is in, no VCALL_IV was seen, the voice option is half rate (4800 or 9600 EHR),
-and the cipher is clear or a supported cipher with a configured key. AES also needs IV synchronization. Everything else is counted (`voice_held`), not played.
+Voice is handed on once the VCALL is known and the voice option is half rate (4800 or 9600 EHR).
+Encrypted voice also needs a supported cipher and a configured key. AES requires IV synchronization.
+An IV message on its own does not change a clear call. Voice that fails these checks is counted in
+`voice_held` and withheld from playback.
 Scrambled voice requires a valid SACCH to identify its superframe position; frames without it are held.
 
 Transmit (TS 1-B 4.1.3): preamble, a header frame (SACCH IDLE, VCALL in both FACCH1), superframe frames (SACCH VCALL
@@ -176,7 +178,8 @@ incorrect key cannot be detected. Scrambled voice was checked on air against ano
 
 `CONFIG_NXDN_AES` enables conventional EHR voice encryption at both rates. AES uses a 32-byte traffic
 key, looked up on demand by NXDN system, cipher type 3 and six-bit Key ID. The channel selects its
-transmit key. The radio refuses transmission without that key and a saved IV reservation.
+transmit key. The radio refuses transmission without that key and a saved IV reservation. The frame builder
+also requires an expanded key and a nonzero IV seed before producing any AES call symbols.
 
 The first frame carries VCALL and VCALL_IV. SACCH alternates VCALL and the next VCALL_IV
 over each eight-frame encryption session. The TS 1-D IV generator extends its seed to
@@ -184,13 +187,17 @@ over each eight-frame encryption session. The TS 1-D IV generator extends its se
 voice keystream. Each nominal EHR slot advances 49 bits, including slots FACCH1 replaces
 at 9600 bit/s. Receive corrects the voice FEC before applying the keystream, and transmit
 applies it before encoding FEC. Receive holds audio during lost synchronization and resumes
-from a complete IV at its session boundary. OFB does not authenticate voice.
+from a complete IV at its session boundary. The transmitter encrypts silence fed into the voice queue
+when the vocoder falls behind. OFB does not authenticate voice or prevent replay. The shared AES
+implementation uses table lookups and does not provide timing side-channel protection.
 
 The radio saves the end of each reservation before using any of its seeds. One transmission
 can use up to 1024 voice sessions from its reserved range. A restart skips the rest of the
 last saved reservation. A new installation derives its initial position from the traffic key,
-device identity and boot timer. Restore of an older raw settings image requires fresh traffic
-keys because it can rewind the reservation. The on-radio settings reset preserves it.
+device identity and boot timer. The on-radio settings reset preserves the saved end. If the
+settings change while the radio is running, it restores its in-memory reservation and blocks
+AES transmit until that reservation is saved again. When restoring an older raw settings image,
+replace the traffic keys because the image can rewind the reservation before the next boot.
 
 The host suite uses the published IV and EHR voice vectors and exercises encrypted receive
 and transmit. The reusable NXDN OFB byte transform passes the published UDCH vector in host

@@ -2042,7 +2042,7 @@
  "editor.nxdn.duplicate_key": "此算法已使用密钥 ID {id}。",
  "editor.nxdn.tx_key": "发射密钥",
  "editor.nxdn.tx_clear": "明文",
- "editor.nxdn.tx_key_help": "请选择此系统中的算法和密钥 ID。不支持 NXDN 系统密钥的固件可能以明文发射。",
+ "editor.nxdn.tx_key_help": "请选择此系统中的算法和密钥 ID。发射需要连接一台报告支持所选算法的电台。二进制和 TFTP 导出会将加密的 NXDN 信道标记为仅接收。",
  "editor.nxdn.rate": "速率",
  "editor.nxdn.rate9600": "9600 bit/s",
  "editor.nxdn.rate4800": "4800 bit/s",

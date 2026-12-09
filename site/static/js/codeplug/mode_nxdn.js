@@ -110,6 +110,12 @@ export const nxdnKind = {
 		ranField("txRan", "editor.nxdn.tx_ran", { blank: (p) => txDefault(p.rxRan) }),
 	],
 	encryptsTx: (c, p) => p?.txKeyId != null,
+	txUnsupported(p, features, raw) {
+		const cipher = p?.txCipher ?? (p?.txKeyId != null ? SCRAMBLER : u8(raw, 3));
+		if (!cipher && p?.txKeyId == null) return false;
+		const feature = cipher === AES ? "NXDN_AES" : cipher === SCRAMBLER ? "NXDN_SCRAMBLER" : null;
+		return p?.txKeyId == null || !feature || !features.includes("NXDN") || !features.includes(feature);
+	},
 	validate(c, p, problem) {
 		targetRange(c, problem);
 		if (p?.txKeyId != null && !(c.system?.trafficKeys ?? []).some((key) =>
