@@ -87,6 +87,8 @@ static void aes_rx_frame(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f)
 static void call_start(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, bool late)
 {
 	memset(&c->call, 0, sizeof c->call);
+	c->sf_vcall_seen = false;
+	c->ran_next = 0;
 	c->call.late = late;
 	c->call.ran = f->sacch_errs >= 0 ? NXDN_SR_RAN(f->sacch[0]) : c->rx.ran;
 	c->call.rssi_dbm = f->rssi_dbm;
@@ -127,13 +129,11 @@ static bool playable(const nxdn_call_rx_t *c)
 	       (CONFIG_NXDN_SCRAMBLER && call->vcall.cipher == NXDN_CIPHER_SCRAMBLE && c->scramble_key)) && !call->iv;
 }
 
-// A layer 3 message from a FACCH1 or a superframe's SACCH. head: from a call's first frame (non-superframe)
+// A layer 3 message from a FACCH1 or a superframe's SACCH. head: from a call's first frame (non-superframe); sacch_msg:
+// the superframe's SACCH message (sf_vcall)
 static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *msg, bool head, bool sacch_msg)
 {
 	nxdn_vcall_t v;
-#if !CONFIG_NXDN_AES
-	(void)sacch_msg;
-#endif
 
 	switch (nxdn_msg_type(msg)) {
 	case NXDN_MSG_VCALL:
@@ -147,6 +147,14 @@ static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *m
 				return;	// Cipher and Key ID are fixed for the call.
 		}
 #endif
+		if (sacch_msg && c->active && c->call.have_vcall) {
+			bool confirmed = c->sf_vcall_seen && !memcmp(&v, &c->sf_vcall, sizeof v);
+			bool same = !memcmp(&v, &c->call.vcall, sizeof v);
+			c->sf_vcall = v;
+			c->sf_vcall_seen = !same && !confirmed;
+			if (!same && !confirmed)
+				return;
+		}
 		// A header after voice: a new call whose start the old one's release was lost before
 		if (c->active && head && c->call.have_vcall && memcmp(&v, &c->call.vcall, sizeof v))
 			call_end(c);
@@ -237,6 +245,20 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		c->sf_next = -1;
 	} else {
 		c->stats.fec_bits += (uint32_t)f->sacch_errs;
+		uint8_t ran = NXDN_SR_RAN(f->sacch[0]);
+
+		if (!c->active || c->call.ran == ran) {
+			c->ran_next = 0;
+		} else if (c->ran_next != ran + 1u) {
+			// One SACCH that passes its 6-bit CRC can still be wrong: a RAN change waits for the next to confirm it
+			c->ran_next = (uint8_t)(ran + 1u);
+		} else {
+			// A call started on a header whose SACCH was lost has no RAN yet: every SACCH carries it
+			c->ran_next = 0;
+			c->call.ran = ran;
+			if (c->sink->update)
+				c->sink->update(&c->call, c->ctx);
+		}
 		if (sf) {
 			// A late entry: the call is there, its fields come with the superframe's last SACCH
 			if (!c->active)

@@ -100,12 +100,17 @@ export function protectModeTx(image, features) {
 		const n = entry.key - MODE_KEY.tag + 1;
 		if (n < 1 || n > MODE_LIMITS.tags || !channelUsed(b, n)) continue;
 		const tag = decodeTag(entry.value), mod = tag && kindRow(tag.kind)?.module;
-		if (!mod?.txUnsupported?.(mod.decode(tag.params), supported, tag.params)) continue;
+		if (!mod?.txUnsupported) continue;
+		const blocked = mod.txUnsupported(mod.decode(tag.params), supported, tag.params);
+		const intent = mod.txIntentFlag;
+		if (!blocked && !(tag.flags & intent)) continue;
 		const at = channelAddr(n), record = b.subarray(at, at + CH_SIZE);
 		if (!tagLive(tag, decodeChannel(record))) continue;
-		setChannelRxOnly(record);
-		if (tag.flags & TAG.tx) {
-			entry.value = encodeTag({ ...tag, flags: tag.flags & ~TAG.tx });
+		if (blocked) setChannelRxOnly(record);
+		const transmit = tag.flags & (TAG.tx | intent);
+		const flags = (tag.flags & ~(TAG.tx | intent)) | (transmit ? (blocked ? intent : TAG.tx) : 0);
+		if (flags !== tag.flags) {
+			entry.value = encodeTag({ ...tag, flags });
 			changed = true;
 		}
 	}

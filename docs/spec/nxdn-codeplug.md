@@ -35,6 +35,11 @@ The tag ([channel-modes.md](channel-modes.md) 2): optional system of type 4, fla
 | 3 | 1 | Transmit cipher. 0 or absent selects clear, 1 selects NXDN Scrambler, and 3 selects AES-256. An unavailable cipher refuses PTT |
 | 4 | 1 | Transmit key ID, 0 to 63, from the channel's system (3). Absent with a nonzero cipher refuses PTT |
 
+NXDN's tag header flag bit 4 records the CPS transmit preference when the target does not report support
+for the selected cipher. The CPS clears the ordinary TX bit and sets the base record to receive only in
+that case, including portable binary and TFTP exports. Firmware uses the ordinary TX bit. When the CPS
+writes to a compatible target, it applies the stored preference to that bit and clears bit 4.
+
 A zeroed block, or none, is 9600 bit/s, RAN squelch, every RAN received and RAN 1 sent; with the tag's flag bit 0
 clear, receive only. Both rates use 12.5 kHz channel settings ([nxdn.md](nxdn.md) 9).
 The three-byte form selects clear transmission. A channel with a selected transmit key uses the five-byte form.

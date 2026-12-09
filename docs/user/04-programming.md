@@ -197,7 +197,9 @@ scrambler keys, including one with the same Key ID. The channel's **Transmit key
 the algorithm and ID. A missing transmit key or an IV reservation still being saved blocks TX.
 When the connected radio does not report support for the selected algorithm, the Codeplug
 Editor writes the channel as **RX Only**. Binary and TFTP exports also mark encrypted NXDN
-channels **RX Only** because the destination firmware is unknown.
+channels **RX Only** because the destination firmware is unknown. The editor preserves the
+requested transmit setting in both cases and applies it automatically when writing to a
+radio that supports the selected cipher.
 
 AES protects the voice payload. Unit and group IDs, the RAN, and the cipher and key ID are
 still visible on air. The radio can receive clear calls on an AES channel. AES voice has no

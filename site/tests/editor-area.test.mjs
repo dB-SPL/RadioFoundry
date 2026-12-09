@@ -70,7 +70,8 @@ test("writing to an NXDN radio without AES clears TX even if the settings merge 
 	const out = decode(file);
 	assert.equal(out.general.arsServer, 200);
 	assert.equal(out.channels[0].params.txCipher, 3);
-	assert.equal(out.channels[0].tagTx, false);
+	assert.equal(out.channels[0].tagTx, true);
+	assert.equal(out.channels[0].tagRaw[4] & 1, 0);
 	assert.equal(out.channels[0].rxOnly, true);
 });
 test("opening a replacement file replaces the previous system's transmit permissions", () => {

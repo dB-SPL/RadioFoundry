@@ -681,9 +681,11 @@ test("NXDN: outgoing codeplugs require support for the selected TX cipher", () =
 	]) {
 		const image = protectModeTx(draft.clone(), features);
 		const [aes, scrambler, clear] = decode(image).channels;
-		assert.equal(aes.tagTx, aesTx, features);
+		assert.equal(aes.tagTx, true, features);
+		assert.equal(Boolean(aes.tagRaw[4] & 1), aesTx, features);
 		assert.equal(aes.rxOnly, !aesTx, features);
-		assert.equal(scrambler.tagTx, scramblerTx, features);
+		assert.equal(scrambler.tagTx, true, features);
+		assert.equal(Boolean(scrambler.tagRaw[4] & 1), scramblerTx, features);
 		assert.equal(scrambler.rxOnly, true, features);
 		assert.equal(clear.tagTx, true, features);
 		assert.equal(aes.params.txCipher, 3);
@@ -693,6 +695,11 @@ test("NXDN: outgoing codeplugs require support for the selected TX cipher", () =
 	assert.equal(a.rxOnly, false);
 	assert.equal(b.tagTx, true);
 	assert.deepEqual(encode(m).bytes, draft.bytes);
+	const portable = decode(protectModeTx(draft.clone(), null));
+	portable.channels[1].tagTx = false;
+	const supported = decode(protectModeTx(encode(portable), "NXDN,NXDN_AES,NXDN_SCRAMBLER"));
+	assert.equal(supported.channels[0].tagRaw[4] & 1, 1, "writing the opened export restores AES TX");
+	assert.equal(supported.channels[1].tagRaw[4] & 1, 0, "an explicit RX Only edit stays in effect");
 });
 
 test("NXDN: an unrecognized or incomplete cipher selection remains receive-only", () => {
@@ -702,7 +709,7 @@ test("NXDN: an unrecognized or incomplete cipher selection remains receive-only"
 	const img = encode(m), entries = area(img), key = MODE_KEY.tag + b.number - 1;
 	putArea(img.bytes, setValue(entries, key, getValue(entries, key).slice(0, -1)));
 	const out = decode(protectModeTx(img, "NXDN,NXDN_AES,NXDN_SCRAMBLER")).channels;
-	assert.deepEqual(out.map((c) => c.tagTx), [false, false]);
+	assert.deepEqual(out.map((c) => c.tagRaw[4] & 1), [0, 0]);
 });
 
 test("encrypted TX on amateur frequencies: AES and NXDN scrambler channels warn in 144-148, 222-225 and 420-450 MHz, edges included", () => {

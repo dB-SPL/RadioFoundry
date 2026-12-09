@@ -71,6 +71,7 @@ const ranField = (key, label, extra) => ({ key, label, type: "int", min: 0, max:
 export const nxdnKind = {
 	id: 4,
 	feature: "NXDN",
+	txIntentFlag: 0x10,
 	systemType: 4,
 	optionalSystem: true,
 	txKeyOptions(c, t) {
