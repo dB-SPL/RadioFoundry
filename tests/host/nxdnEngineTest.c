@@ -324,6 +324,14 @@ static void testSystemKeys(bool rate9600)
 	begin(0, &tx, &hooks);
 	CHECK(!nxdn_engine_tx_prepare(&r[0].e), "unsupported cipher refuses transmit");
 	nxdn_engine_end(&r[0].e);
+
+	// System 2 has a scrambler key at ID 0. An AES channel needs an AES key for that ID.
+	tx.tx_cipher = NXDN_CIPHER_AES;
+	tx.tx_key_id = 0;
+	begin(0, &tx, &hooks);
+	CHECK(!nxdn_engine_tx_prepare(&r[0].e) && nxdn_engine_tx_state(&r[0].e) == AIR_TX_IDLE && !prov[0].on,
+	      "%u: missing AES key stays idle with a scrambler key at the same ID", rate9600 ? 9600u : 4800u);
+	nxdn_engine_end(&r[0].e);
 }
 
 static void testCall(bool rate9600)
