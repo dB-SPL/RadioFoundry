@@ -1491,7 +1491,11 @@ static void factory_reset_job(void *ctx)
 {
 	(void)ctx;
 	settings_t *st = settings_begin();
+	uint32_t seed_hi = st->nxdn_aes_seed_hi, seed_lo = st->nxdn_aes_seed_lo;
 	settings_defaults(st);	// cp_flags too: "Use anyway" doesn't outlive a reset
+	// The open-firmware codeplug and its traffic keys survive this reset.
+	st->nxdn_aes_seed_hi = seed_hi;
+	st->nxdn_aes_seed_lo = seed_lo;
 	board_rx_ext_set(false);
 	settings_end(hal_millis());
 	codeplug_accept(false);

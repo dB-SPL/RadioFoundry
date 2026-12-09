@@ -961,8 +961,10 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, sig_fm), 403 },
 		{ offsetof(settings_t, reserved11), 406 },
 		{ offsetof(settings_t, aes_mi_res), 408 },
+		{ offsetof(settings_t, nxdn_aes_seed_hi), 412 },
+		{ offsetof(settings_t, nxdn_aes_seed_lo), 416 },
 	};
-	CHECK(sizeof(settings_t) == 412);
+	CHECK(sizeof(settings_t) == 420);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {
 		if (offs[i].got != offs[i].want) {
 			printf("FAIL settings_t field %u at %zu, layout 1 has it at %zu\n", i, offs[i].got, offs[i].want);
@@ -1280,6 +1282,27 @@ static void test_read_field(void)
 	      settings_zs_accept_of(s.zs_offers) == settings_zs_accept(&s));
 }
 
+static void test_nxdn_seed_save(void)
+{
+	const uint64_t first = UINT64_C(0xabcdef1234567890), second = UINT64_C(0x1020304050607080);
+
+	sim_flash_create(FLASH_SIZE, &map);
+	boot();
+	settings_t *w = settings_begin();
+	w->nxdn_aes_seed_hi = (uint32_t)(first >> 32);
+	w->nxdn_aes_seed_lo = (uint32_t)first;
+	settings_end(1);
+	CHECK(!settings_nxdn_aes_seed_is_saved(first));
+	CHECK(settings_flush() && settings_nxdn_aes_seed_is_saved(first));
+	w = settings_begin();
+	w->nxdn_aes_seed_hi = (uint32_t)(second >> 32);
+	w->nxdn_aes_seed_lo = (uint32_t)second;
+	settings_end(2);
+	CHECK(!settings_nxdn_aes_seed_is_saved(first) && !settings_nxdn_aes_seed_is_saved(second));
+	boot();
+	CHECK(settings_nxdn_aes_seed_is_saved(first) && !settings_nxdn_aes_seed_is_saved(second));
+}
+
 int main(void)
 {
 	test_journal_basic();
@@ -1292,6 +1315,7 @@ int main(void)
 	test_hold_claim();
 	test_native_and_jobs();
 	test_settings_layout();
+	test_nxdn_seed_save();
 	test_crash_bits();
 	test_read_field();
 	test_sound_flags();

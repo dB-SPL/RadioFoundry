@@ -320,20 +320,15 @@ export function channelForm(m, t, { features = null } = {}) {
 		const holder = { on, get: (r) => r.params, put: (r, key, v) => (r.params = { ...r.params, [key]: v }) };
 		if (mod.systemType) kindFields.push({ ...sel("system", "editor.modes.system", (r) => systemOptions(m, t, mod.systemType, r.system, mod.optionalSystem)), key: `k${k.id}.system`, get: (r) => r.system, set: (r, v) => on(r) && (r.system = v), show: on });
 		if (mod.txKeyOptions) kindFields.push(sel(`k${k.id}.txKeyId`, "editor.nxdn.tx_key", (r) => {
-			const ids = mod.txKeyOptions(r);
-			const current = r.params?.txKeyId;
-			return [[null, t("editor.nxdn.tx_clear")], ...ids.map((id) => [id, String(id)]),
-				...(current != null && !ids.includes(current) ? [[current, t("editor.missing", { n: current })]] : [])];
+			const options = mod.txKeyOptions(r, t);
+			const current = mod.txKeyValue(r.params);
+			return [[null, t("editor.nxdn.tx_clear")], ...options,
+				...(current != null && !options.some(([value]) => value === current)
+					? [[current, t("editor.missing", { n: r.params.txKeyId })]] : [])];
 		}, {
 			dynamicOptions: true, show: on,
-			get: (r) => r.params?.txKeyId ?? null,
-			set: (r, id) => {
-				if (!on(r)) return;
-				const params = { ...r.params };
-				if (id == null) delete params.txKeyId;
-				else params.txKeyId = id;
-				r.params = params;
-			},
+			get: (r) => mod.txKeyValue(r.params),
+			set: (r, value) => on(r) && (r.params = mod.setTxKey(r.params, value)),
 			help: t("editor.nxdn.tx_key_help"),
 		}));
 		for (const flag of Object.keys(mod.flags ?? {})) kindFields.push({ ...chk(`k${k.id}.${flag}`, `editor.modes.flag.${flag}`), get: (r) => r[flag], set: (r, v) => on(r) && (r[flag] = !!v), show: on });

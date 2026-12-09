@@ -6709,7 +6709,10 @@ static void test_factory_reset(void)
 	memset(&sim_flash_data[0x10000u], 0x24, 64);		// the calibration copy
 	static const uint8_t magic[4] = { 0x4F, 0x44, 0x52, 0x4E };
 	CHECK(sim_flash.write(reset_map.native_addr, magic, 4));
-	settings_begin()->squelch = 2;
+	settings_t *reset_settings = settings_begin();
+	reset_settings->squelch = 2;
+	reset_settings->nxdn_aes_seed_hi = 0xabcdef12u;
+	reset_settings->nxdn_aes_seed_lo = 0x34567890u;
 	settings_end(now);
 	CHECK(settings_flush());
 	n_ev = 0;
@@ -6717,6 +6720,7 @@ static void test_factory_reset(void)
 	storage_job_poll();
 	settings_read(&sv);
 	CHECK(n_ev == 0 && sv.squelch == SETTINGS_UNSET8 && sim_flash_data[reset_map.native_addr] == 0xFF);
+	CHECK(sv.nxdn_aes_seed_hi == 0xabcdef12u && sv.nxdn_aes_seed_lo == 0x34567890u);
 	CHECK(sim_flash_data[0x20000u] == 0x42 && sim_flash_data[0x10000u] == 0x24);
 	settings_init();				// what the next boot finds
 	settings_read(&sv);
@@ -6735,10 +6739,12 @@ static void test_factory_reset(void)
 	CHECK(sim_flash.write(reset_map.native_addr + 0x2000u, magic, 4));
 	settings_begin()->squelch = 5;
 	settings_end(now);
+	uint32_t units = sim_flash_units();
 	CHECK(settings_flush());
+	units = sim_flash_units() - units;
 	n_ev = 0;
 	CHECK(ui_svc_factory_reset());
-	sim_flash_cut_after(452);	// the settings records (page 1: 192 + 4 bytes, page 0: 252 + 4, rounded up as the sizes are) go in, the native erase fails
+	sim_flash_cut_after(units);	// both settings records go in, then the native erase fails
 	storage_job_poll();
 	sim_flash_power_on();
 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);

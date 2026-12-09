@@ -11,6 +11,9 @@
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_bands.h"
+#if CONFIG_NXDN && !defined(HAL_VOCODER_LEND_BYTES)
+#include "nxdn/nxdn_engine.h"
+#endif
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
 #endif
@@ -67,7 +70,12 @@ typedef struct {
 // The platform's DMR vocoder lends its memory while P25 runs (hal_vocoder_t.lend): no copy here
 _Static_assert(sizeof(p25_mem_t) <= HAL_VOCODER_LEND_BYTES, "P25 does not fit the memory the vocoder lends");
 #else
-static p25_mem_t own_mem;
+static _Alignas(8) union {
+	p25_mem_t p25;
+#if CONFIG_NXDN
+	nxdn_engine_t nxdn;
+#endif
+} own_mem;
 #endif
 
 #if CONFIG_IMBE
@@ -268,7 +276,7 @@ static p25_mem_t *mem_get(void)
 	stats.mem_lent++;
 	return m;
 #else
-	return &own_mem;
+	return &own_mem.p25;
 #endif
 }
 

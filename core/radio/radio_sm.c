@@ -8582,6 +8582,9 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_DMR_AES
 	radio_aes_start(st.aes_mi_res);
 #endif
+#if CONFIG_NXDN_AES
+	radio_nxdn_aes_start((uint64_t)st.nxdn_aes_seed_hi << 32 | st.nxdn_aes_seed_lo);
+#endif
 #if CONFIG_SFR
 	direct_sm = sm;
 	if (board.radio->dmr_direct_query != NULL) {
@@ -9997,6 +10000,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_DMR_AES
 	if (!sm->ptt && sm->view.state != RS_TX && !dmr_tx_phase(dmr_call_view()->phase))
 		radio_aes_poll(&sm->view.ch, sm->own_id, now_ms);
+#endif
+#if CONFIG_NXDN_AES
+	if (!sm->ptt && sm->view.state != RS_TX)
+		radio_nxdn_aes_poll(now_ms);
 #endif
 #if CONFIG_BEEP
 	bool shared = voice_streaming();

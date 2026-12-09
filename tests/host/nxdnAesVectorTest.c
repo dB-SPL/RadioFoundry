@@ -6,14 +6,12 @@
 #include <string.h>
 
 #include "dmr/ambe/ambeFec.h"
-#include "dmr/dmrAes.h"
+#include "nxdn/nxdn_aes.h"
 
 enum {
 	FRAMES_PER_SESSION = 8,
 	SLOTS_PER_FRAME = 4,
 	SLOTS_PER_SESSION = FRAMES_PER_SESSION * SLOTS_PER_FRAME,
-	OFB_BLOCK_BYTES = 16,
-	STREAM_BYTES = (SLOTS_PER_SESSION * AMBE_PARAM_BITS + 7) / 8,
 };
 
 // NXDN TS 1-D v1.3 §7.2.1.3, the AES-256 EHR 1031 Hz tone example.
@@ -24,7 +22,7 @@ static const uint8_t key[32] = {
 	0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
 };
 static const uint8_t tone[] = { 0xfe, 0xe2, 0x12, 0x12, 0x12, 0x10, 0x00 };
-static const uint8_t encrypted_voice[][AMBE_FRAME_BYTES] = {
+static const uint8_t encrypted_voice[SLOTS_PER_SESSION][AMBE_FRAME_BYTES] = {
 	{ 0xbd, 0x45, 0x03, 0xbd, 0xc7, 0xf1, 0x87, 0xaf, 0x31 },
 	{ 0x72, 0xff, 0xc7, 0x50, 0x6d, 0xb5, 0x83, 0x30, 0xd0 },
 	{ 0x5c, 0x0b, 0xc6, 0xf1, 0x47, 0x1d, 0xde, 0x57, 0x2b },
@@ -74,35 +72,31 @@ static void put_be64(uint8_t out[8], uint64_t word)
 		out[i] = (uint8_t)(word >> (56 - 8 * i));
 }
 
-// Host reference for TS 1-D Figure 5.3-5. The radio call engine does not use this helper.
-static uint64_t reference_iv(uint64_t seed, uint8_t iv[OFB_BLOCK_BYTES])
-{
-	uint64_t next = seed;
-
-	for (unsigned i = 0; i < 64; i++) {
-		uint64_t feedback = (next >> 63) ^ (next >> 61) ^ (next >> 45) ^
-				    (next >> 37) ^ (next >> 26) ^ (next >> 14);
-		next = (next << 1) | (feedback & 1u);
-	}
-	put_be64(iv, seed);
-	put_be64(iv + 8, next);
-	return next;
-}
-
 static bool test_iv(void)
 {
 	uint64_t seed = iv_halves[0];
 
 	for (unsigned session = 0; session + 1 < sizeof iv_halves / sizeof iv_halves[0]; session++) {
-		uint8_t iv[OFB_BLOCK_BYTES], expected[OFB_BLOCK_BYTES];
+		uint8_t wire[8], expected[8];
 
-		seed = reference_iv(seed, iv);
 		put_be64(expected, iv_halves[session]);
-		put_be64(expected + 8, iv_halves[session + 1]);
-		if (seed != iv_halves[session + 1] || memcmp(iv, expected, sizeof iv)) {
+		nxdn_aes_write_seed(wire, seed);
+		if (memcmp(wire, expected, sizeof wire) || nxdn_aes_read_seed(wire) != seed)
+			return false;
+		seed = nxdn_aes_next_seed(seed);
+		if (seed != iv_halves[session + 1]) {
 			fprintf(stderr, "IV mismatch in session %u\n", session + 1);
 			return false;
 		}
+	}
+	// The reservation jump is linear. Check it against individual sessions on every basis state.
+	for (unsigned bit = 0; bit < 64; bit++) {
+		uint64_t start = UINT64_C(1) << bit;
+		seed = start;
+		for (unsigned session = 0; session < NXDN_AES_RESERVATION; session++)
+			seed = nxdn_aes_next_seed(seed);
+		if (nxdn_aes_next_reservation(start) != seed)
+			return puts("IV reservation jump mismatch"), false;
 	}
 	return true;
 }
@@ -112,22 +106,7 @@ static uint8_t bit_at(const uint8_t *bytes, unsigned bit)
 	return (uint8_t)((bytes[bit / 8] >> (7 - bit % 8)) & 1u);
 }
 
-static void reference_keystream(const aes256_ctx_t *aes, uint8_t stream[STREAM_BYTES])
-{
-	uint8_t block[OFB_BLOCK_BYTES];
-
-	reference_iv(iv_halves[0], block);
-	// TS 1-D Figure 5.3-4 and the voice vector use the first encryption for feedback only.
-	aes256Encrypt(aes, block, block);
-	for (unsigned offset = 0; offset < STREAM_BYTES; offset += sizeof block) {
-		unsigned remaining = STREAM_BYTES - offset;
-
-		aes256Encrypt(aes, block, block);
-		memcpy(stream + offset, block, remaining < sizeof block ? remaining : sizeof block);
-	}
-}
-
-static bool test_udch(const uint8_t stream[STREAM_BYTES])
+static bool test_udch(const aes256_ctx_t *aes)
 {
 	// TS 1-D §7.2.2.3 uses the same key and starting IV as the EHR fixture.
 	static const uint8_t user_data[] = "ABCDEFGHIJKLMNOPQRST";
@@ -136,69 +115,68 @@ static bool test_udch(const uint8_t stream[STREAM_BYTES])
 		0xf4, 0x32, 0xe4, 0x71, 0xe7, 0x1f, 0x1c, 0x6b, 0xe8, 0xbf,
 	};
 
-	// The 20-octet user-data field crosses the 16-octet OFB block boundary.
-	for (unsigned i = 0; i < sizeof expected; i++) {
-		if ((user_data[i] ^ stream[i]) != expected[i]) {
-			fprintf(stderr, "UDCH AES vector mismatch at octet %u\n", i + 2);
-			return false;
-		}
-	}
+	// Split across two calls to verify streaming over the OFB block boundary.
+	uint8_t bytes[sizeof expected];
+	nxdn_ofb_t ofb;
+
+	memcpy(bytes, user_data, sizeof bytes);
+	nxdn_aes_start(&ofb, aes, iv_halves[0]);
+	nxdn_aes_data(&ofb, bytes, 11);
+	nxdn_aes_data(&ofb, bytes + 11, sizeof bytes - 11);
+	if (memcmp(bytes, expected, sizeof bytes))
+		return puts("UDCH AES TX vector mismatch"), false;
+	nxdn_aes_start(&ofb, aes, iv_halves[0]);
+	nxdn_aes_data(&ofb, bytes, sizeof bytes);
+	if (memcmp(bytes, user_data, sizeof bytes))
+		return puts("UDCH AES RX vector mismatch"), false;
 	return true;
 }
 
-static bool test_ehr(const uint8_t stream[STREAM_BYTES], bool rate9600)
+static bool test_ehr(const aes256_ctx_t *aes, bool rate9600)
 {
-	unsigned position = 0;
+	uint8_t bits[AMBE_PARAM_BITS], clear[AMBE_FRAME_BYTES];
+	nxdn_ofb_t tx, rx;
 
+	for (unsigned i = 0; i < AMBE_PARAM_BITS; i++)
+		bits[i] = bit_at(tone, i);
+	ambeFecEncode(bits, clear);
+	nxdn_aes_start(&tx, aes, iv_halves[0]);
+	nxdn_aes_start(&rx, aes, iv_halves[0]);
 	for (unsigned frame = 0; frame < FRAMES_PER_SESSION; frame++) {
-		// TS 1-D §5.4.4.2: skip the OFB positions replaced by FACCH1.
-		if (rate9600 && (frame & 1u)) {
-			position += SLOTS_PER_FRAME * AMBE_PARAM_BITS;
+		// The absolute frame index includes the slots replaced by FACCH1.
+		if (rate9600 && (frame & 1u))
 			continue;
-		}
 		for (unsigned slot = 0; slot < SLOTS_PER_FRAME; slot++) {
-			uint8_t bits[AMBE_PARAM_BITS], encoded[AMBE_FRAME_BYTES];
-			ambe_fec_result_t fec;
-
-			for (unsigned i = 0; i < AMBE_PARAM_BITS; i++)
-				bits[i] = bit_at(tone, i) ^ bit_at(stream, position + i);
-			ambeFecEncode(bits, encoded);
+			uint8_t encoded[AMBE_FRAME_BYTES];
 			const uint8_t *expected = encrypted_voice[frame * SLOTS_PER_FRAME + slot];
-			if (memcmp(encoded, expected, sizeof encoded)) {
+
+			memcpy(encoded, clear, sizeof encoded);
+			if (!nxdn_aes_voice(&tx, frame, slot, encoded) || memcmp(encoded, expected, sizeof encoded)) {
 				fprintf(stderr, "%u EHR TX vector mismatch at frame %u slot %u\n",
 					rate9600 ? 9600 : 4800, frame + 1, slot + 1);
 				return false;
 			}
 
-			// Exercise RX on the published ciphertext with a correctable on-air bit error.
 			memcpy(encoded, expected, sizeof encoded);
-			encoded[0] ^= 0x80;
-			ambeFecDecode(encoded, bits, &fec);
-			if (fec.c0_failed)
+			encoded[0] ^= 0x80; // Correctable on-air error before the RX transform.
+			if (!nxdn_aes_voice(&rx, frame, slot, encoded) || memcmp(encoded, clear, sizeof encoded)) {
+				fprintf(stderr, "%u EHR RX vector mismatch at frame %u slot %u\n",
+					rate9600 ? 9600 : 4800, frame + 1, slot + 1);
 				return false;
-			for (unsigned i = 0; i < AMBE_PARAM_BITS; i++) {
-				if ((bits[i] ^ bit_at(stream, position + i)) != bit_at(tone, i)) {
-					fprintf(stderr, "%u EHR RX vector mismatch at frame %u slot %u bit %u\n",
-						rate9600 ? 9600 : 4800, frame + 1, slot + 1, i);
-					return false;
-				}
 			}
-			position += AMBE_PARAM_BITS;
 		}
 	}
-	return position == SLOTS_PER_SESSION * AMBE_PARAM_BITS;
+	return true;
 }
 
 int main(void)
 {
 	aes256_ctx_t aes;
-	uint8_t stream[STREAM_BYTES];
 
 	if (!test_iv())
 		return 1;
 	aes256Init(&aes, key);
-	reference_keystream(&aes, stream);
-	if (!test_ehr(stream, false) || !test_ehr(stream, true) || !test_udch(stream))
+	if (!test_ehr(&aes, false) || !test_ehr(&aes, true) || !test_udch(&aes))
 		return 1;
 	puts("nxdnAesVectorTest: 8 IVs, 32 EHR slots, 9600 FACCH1 offsets, and 20 UDCH octets passed");
 	return 0;

@@ -260,6 +260,7 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	uint32_t nxdn_aes_seed_hi, nxdn_aes_seed_lo;
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
@@ -533,6 +534,7 @@ uint32_t settings_read_field(size_t offset, size_t size);
 
 // A 32-bit field equals value both in force and in the last saved record, checked under one lock.
 bool settings_u32_is_saved(size_t offset, uint32_t value);
+bool settings_nxdn_aes_seed_is_saved(uint64_t seed);
 // Change: begin returns the live copy (under a short lock), end releases it and notes the time if anything changed
 settings_t *settings_begin(void);
 void settings_end(uint32_t now_ms);

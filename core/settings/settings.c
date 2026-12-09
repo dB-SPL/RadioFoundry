@@ -29,7 +29,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
 _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
 _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
 _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
-_Static_assert(sizeof(settings_t) == 412, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+_Static_assert(sizeof(settings_t) == 420, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
 
 static settings_t live;			// under the quick lock
 static settings_t saved;		// what the newest record holds (or the defaults)
@@ -297,6 +297,20 @@ bool settings_u32_is_saved(size_t offset, uint32_t value)
 	storage_quick_unlock();
 	return match;
 }
+
+#if CONFIG_NXDN_AES
+bool settings_nxdn_aes_seed_is_saved(uint64_t seed)
+{
+	uint32_t hi = (uint32_t)(seed >> 32), lo = (uint32_t)seed;
+
+	storage_quick_lock();
+	ensure();
+	bool match = have_flash && live.nxdn_aes_seed_hi == hi && live.nxdn_aes_seed_lo == lo &&
+		saved.nxdn_aes_seed_hi == hi && saved.nxdn_aes_seed_lo == lo;
+	storage_quick_unlock();
+	return match;
+}
+#endif
 
 settings_t *settings_begin(void)
 {

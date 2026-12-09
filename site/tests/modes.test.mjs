@@ -628,6 +628,36 @@ test("NXDN: traffic keys round-trip, resolve per system, and preserve opaque rec
 
 // --- Encrypted TX on amateur frequencies (docs/user/04-programming.md) ---
 
+test("NXDN: AES and scrambler keys with the same ID select distinct ciphers and round-trip", () => {
+	const { m, a } = nxdnSample();
+	const system = newSystem(m, 4, "Mixed");
+	const key = "AB".repeat(32);
+	system.trafficKeys = [{ id: 7, seed: 4321 }, { id: 7, algorithm: 3, key }];
+	m.systems.push(system);
+	numberAll(m);
+	a.system = system;
+	const tx = channelForm(m, (value) => value).find((field) => field.key === "k4.txKeyId");
+	assert.deepEqual(tx.options(a).map(([value]) => value), [null, 7, 0x307]);
+	tx.set(a, 0x307);
+	assert.equal(a.params.txCipher, 3);
+	assert.equal(a.params.txKeyId, 7);
+	assert.ok(!has(validate(m), "nxdn_missing_tx_key", a));
+	const img = encode(m);
+	assert.equal(hexOf(getValue(area(img), MODE_KEY.traffic + 1)), "0003070000" + key);
+	const roundTrip = decode(img);
+	assert.equal(roundTrip.channels[0].params.txCipher, 3);
+	assert.equal(roundTrip.systems[0].trafficKeys[1].key, key);
+	assert.deepEqual(encode(roundTrip).bytes, img.bytes);
+	system.trafficKeys.pop();
+	assert.ok(has(validate(m), "nxdn_missing_tx_key", a));
+	tx.set(a, 7);
+	assert.equal(a.params.txCipher, undefined);
+	assert.ok(!has(validate(m), "nxdn_missing_tx_key", a));
+	assert.equal(countSecrets(img.bytes), 2);
+	withoutSecrets(img.bytes);
+	assert.equal(countSecrets(img.bytes), 0);
+});
+
 import { AMATEUR_HZ } from "../static/js/codeplug/channelmodes.js";
 
 test("encrypted TX on amateur frequencies: AES and NXDN scrambler channels warn in 144-148, 222-225 and 420-450 MHz, edges included", () => {

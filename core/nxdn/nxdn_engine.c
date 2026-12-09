@@ -49,11 +49,51 @@ static uint16_t key_for(const nxdn_engine_t *e, uint8_t cipher, uint8_t id)
 	return 0;
 }
 
+#if CONFIG_NXDN_AES
+static bool aes_load(const nxdn_engine_t *e, uint8_t id, uint8_t key[AES256_KEY_BYTES])
+{
+	return id < NXDN_KEY_IDS && e->hooks.aes_key && e->hooks.aes_key(e->cfg.system, id, key, e->ctx);
+}
+
+static bool aes_expand(const nxdn_engine_t *e, uint8_t id, aes256_ctx_t *schedule)
+{
+	uint8_t key[AES256_KEY_BYTES];
+	bool loaded = aes_load(e, id, key);
+
+	if (loaded)
+		aes256Init(schedule, key);
+	else
+		aes256Wipe(schedule, sizeof *schedule);
+	aes256Wipe(key, sizeof key);
+	return loaded;
+}
+
+static uint64_t aes_tx_prepare(nxdn_engine_t *e, uint8_t id)
+{
+	if (!e->hooks.aes_tx_seed || !aes_expand(e, id, &e->tx_aes_key))
+		return 0;
+	uint64_t seed = e->hooks.aes_tx_seed(e->ctx);
+
+	if (!seed)
+		aes256Wipe(&e->tx_aes_key, sizeof e->tx_aes_key);
+	return seed;
+}
+#endif
+
 static void rx_fields(nxdn_engine_t *e, const nxdn_call_t *c, bool start)
 {
-	if (start || c->vcall.cipher != e->view.rx.vcall.cipher || c->vcall.key_id != e->view.rx.vcall.key_id)
+	if (start || c->vcall.cipher != e->view.rx.vcall.cipher || c->vcall.key_id != e->view.rx.vcall.key_id) {
 		e->rx.scramble_key = key_for(e, c->vcall.cipher, c->vcall.key_id);
+#if CONFIG_NXDN_AES
+		if (c->vcall.cipher == NXDN_CIPHER_AES)
+			e->rx.aes_have_key = aes_expand(e, c->vcall.key_id, &e->rx.aes_key);
+#endif
+	}
 	bool play = wanted(e, c) && !c->iv && (c->vcall.cipher == NXDN_CIPHER_NONE || e->rx.scramble_key);
+#if CONFIG_NXDN_AES
+	if (c->vcall.cipher == NXDN_CIPHER_AES)
+		play = wanted(e, c) && c->aes_ready && e->rx.aes_have_key;
+#endif
 
 	view_begin(e);
 	e->view.rx = *c;
@@ -118,6 +158,7 @@ static void on_end(void *ctx)
 
 static const nxdn_call_sink_t sink = { on_start, on_update, on_voice, on_end };
 
+
 // ── Transmit ──
 // Symbols to the session while its queue has room. A voice frame the encoder has not made yet is waited for as
 // long as the air can spare: once less than the provider's lead plus one more chunk is queued, silence goes instead
@@ -168,7 +209,10 @@ static void tx_fill(void *ctx)
 	}
 }
 
-static const air_session_ops_t ops = { tx_fill, NULL };
+
+static const air_session_ops_t ops = {
+	.tx_fill = tx_fill,
+};
 
 bool nxdn_engine_begin(nxdn_engine_t *e, const hal_air_t *air, const nxdn_engine_cfg_t *cfg,
 		       const nxdn_engine_hooks_t *hooks, void *ctx)
@@ -185,11 +229,19 @@ bool nxdn_engine_begin(nxdn_engine_t *e, const hal_air_t *air, const nxdn_engine
 void nxdn_engine_end(nxdn_engine_t *e)
 {
 	air_session_close(&e->session);
+#if CONFIG_NXDN_AES
+	nxdn_call_rx_clear_aes(&e->rx);
+	aes256Wipe(&e->tx, sizeof e->tx);
+	aes256Wipe(&e->tx_aes_key, sizeof e->tx_aes_key);
+#endif
 }
 
 void nxdn_engine_retuned(nxdn_engine_t *e)
 {
 	air_session_retuned(&e->session);
+#if CONFIG_NXDN_AES
+	e->rx.rx.lost(e->rx.rx.ctx);
+#endif
 }
 
 void nxdn_engine_set(nxdn_engine_t *e, const nxdn_engine_cfg_t *cfg)
@@ -212,11 +264,17 @@ bool nxdn_engine_tx_prepare(nxdn_engine_t *e)
 	if (cfg->tx_inhibit)
 		return false;
 	uint16_t key = key_for(e, cipher, id);
-	if (cipher != NXDN_CIPHER_NONE && !key)
+	if (cipher != NXDN_CIPHER_NONE && !(CONFIG_NXDN_AES && cipher == NXDN_CIPHER_AES) && !key)
 		return false;
 	if (!air_session_is_open(&e->session) || !(e->session.fit & AIR_FIT_TX) || !e->cfg.silence)
 		return false;
 	if (air_session_tx_state(&e->session) == AIR_TX_IDLE) {
+#if CONFIG_NXDN_AES
+		uint64_t seed = cipher == NXDN_CIPHER_AES ? aes_tx_prepare(e, id) : 0;
+
+		if (cipher == NXDN_CIPHER_AES && !seed)
+			return false;
+#endif
 		nxdn_vcall_t v = {
 			.msg = NXDN_MSG_VCALL,
 			.cc_opt = e->cfg.emergency ? NXDN_CC_EMERGENCY : 0,
@@ -232,6 +290,10 @@ bool nxdn_engine_tx_prepare(nxdn_engine_t *e)
 		// A subscriber unit sends inbound, direct or through a repeater (table 5.2-2)
 		nxdn_call_tx_begin(&e->tx, &v, e->cfg.tx_ran, NXDN_DIR_INBOUND, e->cfg.rate9600);
 		e->tx.scramble_key = key;
+#if CONFIG_NXDN_AES
+		if (seed)
+			nxdn_call_tx_aes(&e->tx, &e->tx_aes_key, seed);
+#endif
 	}
 	return air_session_tx_prime(&e->session);
 }
@@ -262,6 +324,12 @@ air_tx_state_t nxdn_engine_tx_state(const nxdn_engine_t *e)
 void nxdn_engine_tx_clear(nxdn_engine_t *e)
 {
 	air_session_tx_clear(&e->session);
+#if CONFIG_NXDN_AES
+	if (air_session_tx_state(&e->session) == AIR_TX_IDLE) {
+		aes256Wipe(&e->tx, sizeof e->tx);
+		aes256Wipe(&e->tx_aes_key, sizeof e->tx_aes_key);
+	}
+#endif
 }
 
 void nxdn_engine_view(const nxdn_engine_t *e, nxdn_engine_view_t *out)

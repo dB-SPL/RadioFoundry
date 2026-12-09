@@ -180,6 +180,31 @@ function openSystem(m, s) {
 	return { dlg, input, type, row, heads, typeCell, note, save, choices: (key) => input(key).children.map((o) => o.textContent) };
 }
 
+test("NXDN Conventional can save a scrambler key and an AES key with the same ID", () => {
+	const m = empty();
+	const system = newSystem(m, 4, "Mixed NXDN");
+	system.trafficKeys = [{ id: 7, seed: 543 }];
+	m.systems.push(system);
+	numberAll(m);
+	const { dlg, save } = openSystem(m, system);
+	dlg.find((e) => e.tagName === "BUTTON" && e.textContent === `+ ${t("editor.nxdn.add_key")}`).click();
+	const rows = () => dlg.find((e) => e.tagName === "TBODY").children;
+	const field = (key) => rows()[1].find((e) => e.getAttribute("aria-label") === t(key));
+	const algorithm = field("editor.nxdn.algorithm");
+	assert.deepEqual(algorithm.children.map((o) => o.textContent), ["editor.nxdn.scrambler", "editor.nxdn.aes256"]);
+	algorithm.selectedIndex = 1;
+	algorithm.dispatch("change");
+	const key = "A5".repeat(32);
+	for (const [name, value] of [["editor.nxdn.key_id", "7"], ["editor.aes.key", key]]) {
+		const input = field(name);
+		input.value = value;
+		input.dispatch("input");
+	}
+	save();
+	assert.deepEqual(system.trafficKeys.map(({ id, algorithm, seed, key }) => [id, algorithm, seed ?? key]),
+		[[7, 1, 543], [7, 3, key]]);
+});
+
 function trunked() {
 	const m = empty();
 	const s = newSystem(m, 3, "County");
